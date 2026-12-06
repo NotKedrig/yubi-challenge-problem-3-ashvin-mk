@@ -1,8 +1,8 @@
 # Problem 3 - Adversarial Market-Making Agent
 
-**Candidate Name:** [YOUR NAME]
-**Institution & Roll Identifier:** [INSTITUTION / ROLL ID]
-**GitHub Repository Link:** [REPO URL]
+**Candidate Name:** Ashvin Mavila Kannoth
+**Institution & Roll Identifier:** [INSTITUTION] / 23BIT0152
+**GitHub Repository Link:** https://github.com/NotKedrig/yubi-challenge-problem-3-ashvin-mk
 **Target Commit Hash:** [SHA]
 
 ## 1. Problem Definition
