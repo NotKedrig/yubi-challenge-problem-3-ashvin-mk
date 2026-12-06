@@ -1,7 +1,7 @@
 # Problem 3 - Adversarial Market-Making Agent
 
 **Candidate Name:** Ashvin Mavila Kannoth
-**Institution & Roll Identifier:** [INSTITUTION] / 23BIT0152
+**Institution & Roll Identifier:** Vellore Institute of Technology / 23BIT0152
 **GitHub Repository Link:** https://github.com/NotKedrig/yubi-challenge-problem-3-ashvin-mk
 **Target Commit Hash:** [SHA]
 
