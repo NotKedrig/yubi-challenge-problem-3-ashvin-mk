@@ -69,7 +69,12 @@ class MatchResult:
 
 
 class Match:
-    def __init__(self, cfg: MatchConfig, agents: dict[str, Strategy], seed: int) -> None:
+    def __init__(self, cfg: MatchConfig, agents: dict[str, Strategy], seed: int,
+                 tap=None) -> None:
+        """tap(kind, ts, payload): optional observer for evaluation. kinds: 'md' (public
+        market-data event, broadcast), 'add'/'cancel' (attributed order events), 'trade'
+        (attributed trade), 'step' (ts, mid2, best_bid, best_ask). Strategies never see it."""
+        self.tap = tap
         self.cfg, self.agents = cfg, agents
         ss = np.random.SeedSequence(seed)
         r_path, r_flow, r_lat = (np.random.default_rng(s) for s in ss.spawn(3))
@@ -98,6 +103,8 @@ class Match:
         lat = self.cfg.latency
         for to, ch, ev in outs:
             self.view.apply(ev)
+            if self.tap is not None and to is None:
+                self.tap("md", ts, ev)
             targets = self.agents.keys() if to is None else ([to] if to in self.agents else [])
             for a in targets:
                 t = ts + self._lat(lat.md_ns if ch == "md" else lat.ack_ns)
@@ -107,7 +114,10 @@ class Match:
 
     def _execute(self, owner: str, action, ts: int) -> None:
         n_before = len(self.ex.fill_log)
+        n_tape = len(self.ex.tape)
         outs = self.ex.handle(owner, action, ts)
+        if self.tap is not None:
+            self._tap_attributed(owner, action, outs, ts, n_tape)
         for rec_ts, who, cid, fid, side, price, qty, fee, is_maker in self.ex.fill_log[n_before:]:
             r = self.rec.get(who)
             if r is not None:
@@ -118,6 +128,22 @@ class Match:
                 r.fills_n += 1
                 r.fills.append((self.step, rec_ts, s, price, qty, fee, is_maker))
         self._route(outs, ts)
+
+    def _tap_attributed(self, owner, action, outs, ts, n_tape) -> None:
+        from mm.core.types import CancelAck, OrderAck, PlaceOrder, ReplaceOrder
+        for to, ch, ev in outs:
+            if to != owner:
+                continue
+            if isinstance(ev, CancelAck) and not (isinstance(action, PlaceOrder)):
+                self.tap("cancel", ts, (owner, ev.client_order_id))
+            elif isinstance(ev, OrderAck) and isinstance(action, (PlaceOrder, ReplaceOrder)):
+                cid = ev.client_order_id
+                oid = self.ex._oid_of.get((owner, cid))
+                o = self.ex.book.orders.get(oid) if oid is not None else None
+                if o is not None:
+                    self.tap("add", ts, (owner, cid, o.side, o.price, o.qty))
+        for t in self.ex.tape[n_tape:]:
+            self.tap("trade", ts, t)
 
     def _drain(self, upto: int) -> None:
         while self._heap and self._heap[0][0] <= upto:
@@ -158,6 +184,8 @@ class Match:
             if m is not None:
                 last_mid2 = m
             mid2[i] = last_mid2
+            if self.tap is not None:
+                self.tap("step", ts, (last_mid2, self.ex.book.best_bid(), self.ex.book.best_ask()))
             owners_up: dict[str, int] = {}
             for o in self.ex.book.orders.values():
                 if o.owner in self.rec:

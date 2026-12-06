@@ -39,3 +39,18 @@
 - Kill switches: drawdown (latches after 3 trips), stale data, reject storm, fill-rate, position-reconcile: escalating cool-down (x2 per trip, capped) and auto re-arm only when the condition is healthy. Internal exception latches until manual `reset()`, since gate state may be corrupt.
 - Known limit: a dropped FILL is unobservable; `reconcile_position()` exists for adapters that can fetch the venue position, and trips a switch on mismatch.
 - Would change if: venue guarantees ordered delivery (drop grace), or venue enforces its own limits with different semantics.
+
+## D7. Baseline market maker (Phase 4)
+- Fair value: scalar Kalman filter on microprice and trade prices (uncertainty exposed) plus a flow tilt bounded by `w_flow * half-spread`. Alternative: plain EWMA of mid (no uncertainty; kept as the fallback if Kalman misbehaves).
+- Edge = required edge (`e_min`) + predicted adverse selection + z * fair-value uncertainty + inventory cost. Quote at the best price that still clears that edge, never more than one tick inside the touch (penny, not overpay).
+- Adverse selection: RLS with forgetting, one model per side and per horizon, trained on the signed markout of own fills (weight 2) and of every public trade as a *virtual* fill (weight 0.5; no selection bias). The WORST predicted horizon drives the edge. Why multi-horizon: with a single 5-step horizon the baseline lost about 650 ticks per match against as_skew; with 40 steps it was about break-even, i.e. the horizon at which flow is informative is not known in advance, so we do not pick one.
+- Inventory: cost `k*u*(1+|u|)`, `k` noisy per step; flattening is passive-first (reducing side moves toward the touch as urgency rises, adding side shrinks to zero); crossing the spread is a last resort and price-aware (only if the touch is within `max_cross_cost` of fair).
+- The gate silently drops actions, so the quote engine trusts nothing until an OrderAck, expires unacked slots, and re-cancels retired orders at most 3 times.
+- Would change if: real fees make passive edge negative (then taking arms matter more), or fills carry no markout signal.
+
+## D8. Opponent model (Phase 5)
+- Attributed vs aggregate is decided by the feed. On an anonymous feed we do NOT classify archetypes (a mixture of agents is not an archetype); we report market-level behaviour (cadence, penny-jump rate, trade-run signature) with a sufficiency flag. Tested.
+- Classifier: diagonal-Gaussian naive Bayes. Chosen because it handles missing features (so partial feeds degrade instead of failing), is cheap, and is explainable in a live defense. Known flaw: double-counts correlated features, so it is overconfident; temperature scaling fitted on a validation split fixes calibration (ECE 0.21 -> 0.07).
+- "Unknown" gate threshold is chosen by leave-one-class-out on validation, never by looking at the unseen archetypes used for the final test.
+- Not separable from public data: a sniper (takes on book imbalance) and a trend follower (takes on price momentum) are both "non-quoting aggressive taker"; the model labels sniper as `trend` with high confidence. The class name `trend` really means that behaviour family.
+- Would change if: the real feed has participant ids (then richer per-participant features) or only coarse aggregates (then only the aggregate estimates are usable).
