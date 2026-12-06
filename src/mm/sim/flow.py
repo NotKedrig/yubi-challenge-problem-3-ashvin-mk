@@ -35,6 +35,7 @@ class FlowParams:
     momentum_cooldown: int = 300
     sweep_rate: float = 0.05       # per second
     sweep_qty: int = 60
+    buy_bias: float = 0.5          # stress: one-sided flow (P(buy) for noise and sweeps)
 
     @staticmethod
     def sample(rng: np.random.Generator) -> "FlowParams":
@@ -89,7 +90,7 @@ class FlowGenerator:
             out.append(("noise", CancelOrder(self._ttl.popleft()[1])))
         # noise traders (Poisson arrivals)
         for _ in range(int(rng.poisson(p.noise_rate * self.dt_s))):
-            side = Side.BUY if rng.random() < 0.5 else Side.SELL
+            side = Side.BUY if rng.random() < p.buy_bias else Side.SELL
             qty = 1 + int(rng.geometric(1.0 / p.noise_mean_qty)) - 1
             if rng.random() < p.noise_market_prob:
                 out.append(self._mkt("noise", side, qty))
@@ -124,6 +125,6 @@ class FlowGenerator:
                 self._burst_left -= 1
         # sweeps
         if rng.random() < p.sweep_rate * self.dt_s:
-            out.append(self._mkt("sweep", Side.BUY if rng.random() < 0.5 else Side.SELL,
+            out.append(self._mkt("sweep", Side.BUY if rng.random() < p.buy_bias else Side.SELL,
                                  p.sweep_qty))
         return out

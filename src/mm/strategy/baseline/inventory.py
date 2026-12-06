@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 
-def inventory_cost(u: float, k: float) -> float:
+def inventory_cost(u: float, k: float, curvature: float = 1.0) -> float:
     """Ticks of required extra edge to ADD inventory at normalized inventory u in [-1,1].
     Quadratic-ish: gentle near zero, steep near the limit. Sign follows u."""
-    return k * u * (1.0 + abs(u))
+    return k * u * (1.0 + curvature * abs(u))
 
 
 def urgency(u: float, u0: float, u_hard: float) -> float:

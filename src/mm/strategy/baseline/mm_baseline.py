@@ -47,6 +47,7 @@ class BaselineParams:
     min_gap: int = 3
     ack_timeout_ns: int = 100 * MS
     maker_fee: float = 0.0
+    harden: bool = False          # Phase 7: randomize timing, offsets, sizes, skew curvature
     use_adverse: bool = True      # ablation switch: False = constant prior adverse selection
 
     @staticmethod
@@ -91,6 +92,10 @@ class BaselineMM(Strategy):
         self.pending: deque = deque()   # (due_step, side, mid0, feats, weight, horizon)
         self.qfeats: dict[str, np.ndarray] = {}
         self.last_cross = -10**9
+        self.edge_mult = 1.0          # arm hooks (Phase 6); neutral = baseline behaviour
+        self.fade_side = 0
+        self.fade_extra = 0
+        self.cash = 0
         self.diag = {"fills": 0, "crossed": 0}
 
     # ------------------------------------------------------------------ events
@@ -113,6 +118,7 @@ class BaselineMM(Strategy):
     def _on_fill(self, ev: OwnFill) -> None:
         s = ev.side.value
         self.pos += s * ev.qty
+        self.cash -= s * ev.price * ev.qty
         self.q.on_fill(ev.client_order_id, ev.qty)
         self.diag["fills"] += 1
         mid = self.view.mid()
@@ -175,10 +181,17 @@ class BaselineMM(Strategy):
         z = urgency(u, p.u0, p.u_hard)
         k_eff = p.k_inv * min(1.5, max(0.5, 1.0 + p.k_noise * float(self.rng.standard_normal())))
         min_gap = p.min_gap + int(self.rng.integers(0, 3))
+        self._curv = 1.0
+        if p.harden:                                         # tells: cadence, skew slope/shape
+            k_eff = p.k_inv * min(1.6, max(0.4, 1.0 + 0.3 * float(self.rng.standard_normal())))
+            self._curv = max(0.2, 1.0 + 0.5 * float(self.rng.standard_normal()))
+            min_gap += int(self.rng.integers(0, 6))
 
         feats_by_sign: dict[int, np.ndarray] = {}
         for sign in (1, -1):
             feats_by_sign[sign] = self._features(sign, float(sp), vol_ratio)
+            if p.harden and self.rng.random() < 0.15:        # randomized refresh timing: skip a beat
+                continue
             desired = self._desired(sign, fv, feats_by_sign[sign], u, z, k_eff, bb, ba)
             acts += self.q.reconcile(sign, desired, ts, self.step, p.hysteresis, min_gap)
             for slot in self.q.live[sign]:
@@ -212,10 +225,10 @@ class BaselineMM(Strategy):
         if as_eff > p.as_pull:
             return []                                    # toxic: no quote on this side
         adds = sign * u > 0
-        ic = sign * inventory_cost(u, k_eff)
-        edge = p.e_min + p.maker_fee + as_eff + ic
+        ic = sign * inventory_cost(u, k_eff, getattr(self, '_curv', 1.0))
+        edge = p.e_min * self.edge_mult + p.maker_fee + as_eff + ic
         reducing = sign * u < 0
-        edge = max(edge, 0.5 * p.e_min) if not (reducing and z > 0) else max(edge, 0.0)
+        edge = max(edge, 0.5 * p.e_min * self.edge_mult) if not (reducing and z > 0) else max(edge, 0.0)
         target = fv - sign * edge
         if sign > 0:
             p0 = min(math.floor(target), bb + 1)
@@ -235,12 +248,20 @@ class BaselineMM(Strategy):
             p0 = max(p0, bb + 1)
             if p0 > ba + p.max_depth:
                 return []
+        if self.fade_side == sign:                       # forced-flatten fade: lean in, one tick
+            p0 = min(p0 + 1, ba - 1) if sign > 0 else max(p0 - 1, bb + 1)
+        if p.harden and self.rng.random() < 0.3:             # jittered offset, always the SAFE direction
+            p0 = p0 - 1 if sign > 0 else p0 + 1               # (a real, fillable decoy: never more aggressive)
         room = self.inv_limit - sign * self.pos if adds or u == 0 else self.inv_limit + abs(self.pos)
         room = max(0, room)
         out: list = []
         scale = (1.0 - z) if adds else 1.0
         for i in range(p.levels):
             qty = int(round(p.size_base * self.LADDER[i] * scale))
+            if p.harden:
+                qty = max(1, qty + int(self.rng.integers(-1, 2)))   # size randomization
+            if i == 0 and self.fade_side == sign:
+                qty += self.fade_extra
             qty = min(qty, self.max_order_qty, room)
             if qty < 1:
                 out.append(None)
