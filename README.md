@@ -47,5 +47,3 @@ Any exception anywhere in steps 1-4 cancels all open orders and latches safe mod
 ## Determinism
 One `SeedSequence(seed)` spawns every generator (price path, flow, latency, each rival). No global random state. Same seed gives bit-identical match digests (tested).
 
-## Status
-Phases 0-11 are implemented (simulator, risk gate, baseline market maker, opponent model, exploit arms, hardening, tournament and stress harness, latency benchmark, docs). Not done: Docker image not built or verified, tournament and arms-race runs used 10 seeds, exploit arms did not beat the baseline, baseline PnL is not positive in every field. See `SUBMISSION.md` and `docs/DEFENSE.md` for details, and `docs/ASSUMPTIONS.md` for what is assumed about the unseen tournament spec.
