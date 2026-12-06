@@ -3,7 +3,7 @@
 **Candidate Name:** Ashvin Mavila Kannoth
 **Institution & Roll Identifier:** Vellore Institute of Technology / 23BIT0152
 **GitHub Repository Link:** https://github.com/NotKedrig/yubi-challenge-problem-3-ashvin-mk
-**Target Commit Hash:** [SHA]
+**Target Commit Hash:** 632a2ece1cf6ec6c6820d209ed547540e88e981d
 
 ## 1. Problem Definition
 Quote two-sided liquidity profitably against other agents without being adversely selected, inside hard risk limits, when rivals also adapt. The tournament spec (protocol, fees, limits, scoring) was not available, so every venue rule is an explicit unconfirmed assumption (`docs/ASSUMPTIONS.md`) behind an exchange-agnostic adapter boundary.
