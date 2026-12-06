@@ -29,3 +29,13 @@
 - "Event" markout horizons (1/5/20) are sim steps, since one mid sample is taken per step.
 - Rivals are caricatures of the Phase 1 design, so results against them are optimistic by construction; see CONSENSUS_DESIGN.md caveat 1. Mitigations: per-match random parameters, plus random-quoter, trend and adaptive rivals not derived from the tells.
 - Would change if: the real spec shows a different matching rule, or quoter-identifiable feeds (then add participant ids to events).
+
+## D6. Risk gate (Phase 3)
+- Fail-closed gate between strategy and adapter; only `GuardedStrategy` is handed to adapters. Unknown fair value, malformed fields and unknown action types are rejected, never raised.
+- Exposure is worst-case: pending, live, cancel-requested orders count until CancelAck; a replaced order stays counted alongside its replacement. Cost: less usable capacity right after a refresh. Alternative (release on cancel request) is unsafe because a fill can race the cancel.
+- Tombstones: after CancelAck (or a second ambiguous reject) an order's exposure is kept for `cancel_grace_ns`, so fills delivered late by reordering are still covered. Must be set >= the venue's worst-case delivery skew [A13, UNCONFIRMED]. In an ordered stream it can be 0.
+- A single OrderReject on an order with an outstanding cancel is ambiguous (placement or cancel refused) so it is not trusted to release exposure.
+- Safety cancels (sent while a switch is tripped) are exempt from the strategy rate limit but counted. Strategy places keep `cancel_reserve` msgs/sec free so cancels always fit.
+- Kill switches: drawdown (latches after 3 trips), stale data, reject storm, fill-rate, position-reconcile: escalating cool-down (x2 per trip, capped) and auto re-arm only when the condition is healthy. Internal exception latches until manual `reset()`, since gate state may be corrupt.
+- Known limit: a dropped FILL is unobservable; `reconcile_position()` exists for adapters that can fetch the venue position, and trips a switch on mismatch.
+- Would change if: venue guarantees ordered delivery (drop grace), or venue enforces its own limits with different semantics.
